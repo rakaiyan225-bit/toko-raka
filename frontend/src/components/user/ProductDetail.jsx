@@ -51,11 +51,23 @@ const ProductDetail = () => {
 
   useEffect(() => {
     const fetchProduct = async () => {
+      const isProductInactive = (p) => {
+        if (!p) return false;
+        return (
+          p.isActive === false ||
+          p.isActive === 'false' ||
+          p.isActive === 0 ||
+          p.isActive === '0' ||
+          p.isActive === 'off' ||
+          p.status === 'Nonaktif'
+        );
+      };
+
       try {
         const res = await axios.get(`/api/products/${id}`);
         if (res.data && res.data.success && res.data.data) {
           const prod = res.data.data;
-          if (prod.isActive === false) {
+          if (isProductInactive(prod)) {
             setProduct(null);
             setLoading(false);
             return;
@@ -64,7 +76,7 @@ const ProductDetail = () => {
           setLoading(false);
           return;
         } else if (res.data && res.data._id) {
-          if (res.data.isActive === false) {
+          if (isProductInactive(res.data)) {
             setProduct(null);
             setLoading(false);
             return;
@@ -79,7 +91,7 @@ const ProductDetail = () => {
         const local = JSON.parse(localStorage.getItem('clover_custom_products') || '[]');
         const found = local.find(p => p._id === id);
         if (found) {
-          if (found.isActive === false) {
+          if (isProductInactive(found)) {
             setProduct(null);
             setLoading(false);
             return;

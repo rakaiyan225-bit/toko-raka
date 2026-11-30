@@ -1,17 +1,41 @@
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
+const path = require('path');
+const fs = require('fs');
 const Order = require('../models/Order');
 
-const fallbackOrders = [];
+const ORDERS_FILE = path.join(__dirname, '..', 'data', 'orders.json');
 
-let inMemoryOrders = [];
+const loadOrdersFromFile = () => {
+  try {
+    if (fs.existsSync(ORDERS_FILE)) {
+      const content = fs.readFileSync(ORDERS_FILE, 'utf-8');
+      return JSON.parse(content || '[]');
+    }
+  } catch (e) {
+    console.warn('[Orders File] Read error:', e.message);
+  }
+  return [];
+};
+
+const saveOrdersToFile = (orders) => {
+  try {
+    const dir = path.dirname(ORDERS_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf-8');
+  } catch (e) {
+    console.warn('[Orders File] Write error:', e.message);
+  }
+};
 
 // GET / - List all orders
 router.get('/', async (req, res) => {
-  try {
-    if (mongoose.connection.readyState === 1) {
-      const { status, search, page = 1, limit = 10 } = req.query;
+  const { status, search, page = 1, limit = 50 } = req.query;
+
+  // 1. Coba dari MongoDB jika terkoneksi
+  if (mongoose.connection.readyState === 1) {
+    try {
       const query = {};
       if (status && status !== 'Semua') query.status = status;
       if (search) {
@@ -28,29 +52,31 @@ router.get('/', async (req, res) => {
         .skip(skip)
         .limit(parseInt(limit));
 
-      return res.json({
-        success: true,
-        data: orders,
-        pagination: {
-          total,
-          page: parseInt(page),
-          limit: parseInt(limit),
-          totalPages: Math.ceil(total / parseInt(limit)),
-        },
-      });
+      if (orders.length > 0) {
+        return res.json({
+          success: true,
+          data: orders,
+          pagination: {
+            total,
+            page: parseInt(page),
+            limit: parseInt(limit),
+            totalPages: Math.ceil(total / parseInt(limit)),
+          },
+        });
+      }
+    } catch (err) {
+      console.warn('[Orders] DB query error, fallback to file:', err.message);
     }
-  } catch (err) {
-    console.warn('[Orders] Using fallback data:', err.message);
   }
 
-  let list = [...inMemoryOrders];
-  const { status, search } = req.query;
+  // 2. Fallback ke File JSON permanen
+  let list = loadOrdersFromFile();
   if (status && status !== 'Semua') list = list.filter((o) => o.status === status);
   if (search) {
     list = list.filter(
       (o) =>
-        o.orderId.toLowerCase().includes(search.toLowerCase()) ||
-        o.customer.name.toLowerCase().includes(search.toLowerCase())
+        (o.orderId && o.orderId.toLowerCase().includes(search.toLowerCase())) ||
+        (o.customer?.name && o.customer.name.toLowerCase().includes(search.toLowerCase()))
     );
   }
 
@@ -60,7 +86,7 @@ router.get('/', async (req, res) => {
     pagination: {
       total: list.length,
       page: 1,
-      limit: 10,
+      limit: parseInt(limit),
       totalPages: 1,
     },
   });
@@ -68,14 +94,15 @@ router.get('/', async (req, res) => {
 
 // GET /:id - Single order
 router.get('/:id', async (req, res) => {
-  try {
-    if (mongoose.connection.readyState === 1) {
+  if (mongoose.connection.readyState === 1) {
+    try {
       const order = await Order.findById(req.params.id).populate('items.product');
       if (order) return res.json({ success: true, data: order });
-    }
-  } catch (err) {}
+    } catch (err) {}
+  }
 
-  const found = inMemoryOrders.find((o) => o._id === req.params.id || o.orderId === req.params.id);
+  const list = loadOrdersFromFile();
+  const found = list.find((o) => o._id === req.params.id || o.orderId === req.params.id);
   if (found) return res.json({ success: true, data: found });
   res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
 });
@@ -83,20 +110,32 @@ router.get('/:id', async (req, res) => {
 // POST / - Create order
 router.post('/', async (req, res) => {
   try {
+    let createdOrder = null;
+
     if (mongoose.connection.readyState === 1) {
-      const order = await Order.create(req.body);
-      return res.status(201).json({ success: true, data: order });
+      try {
+        createdOrder = await Order.create(req.body);
+      } catch (dbErr) {
+        console.warn('[Orders DB Create error]:', dbErr.message);
+      }
     }
 
     const randomNum = Math.floor(10000 + Math.random() * 90000);
-    const newOrder = {
-      _id: 'ord_' + Date.now(),
-      orderId: req.body.orderId || ('#CLD' + randomNum),
-      ...req.body,
-      status: req.body.status || 'Diproses',
-      createdAt: new Date(),
-    };
-    inMemoryOrders.unshift(newOrder);
+    const newOrder = createdOrder
+      ? createdOrder.toObject()
+      : {
+          _id: 'ord_' + Date.now(),
+          orderId: req.body.orderId || ('#CLD' + randomNum),
+          ...req.body,
+          status: req.body.status || 'Diproses',
+          createdAt: new Date().toISOString(),
+        };
+
+    // Selalu simpan ke File JSON permanen
+    const list = loadOrdersFromFile();
+    const updated = [newOrder, ...list.filter((o) => o.orderId !== newOrder.orderId)];
+    saveOrdersToFile(updated);
+
     res.status(201).json({ success: true, data: newOrder });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -108,16 +147,19 @@ router.put('/:id/status', async (req, res) => {
   try {
     const { status } = req.body;
     if (mongoose.connection.readyState === 1) {
-      const order = await Order.findByIdAndUpdate(req.params.id, { status }, { new: true });
-      if (order) return res.json({ success: true, data: order });
+      try {
+        await Order.findByIdAndUpdate(req.params.id, { status }, { new: true });
+      } catch (e) {}
     }
 
-    const idx = inMemoryOrders.findIndex(
+    const list = loadOrdersFromFile();
+    const idx = list.findIndex(
       (o) => o._id === req.params.id || o.orderId === req.params.id
     );
     if (idx !== -1) {
-      inMemoryOrders[idx].status = status;
-      return res.json({ success: true, data: inMemoryOrders[idx] });
+      list[idx].status = status;
+      saveOrdersToFile(list);
+      return res.json({ success: true, data: list[idx] });
     }
 
     res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan' });
@@ -130,9 +172,15 @@ router.put('/:id/status', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     if (mongoose.connection.readyState === 1) {
-      await Order.findByIdAndDelete(req.params.id);
+      try {
+        await Order.findByIdAndDelete(req.params.id);
+      } catch (e) {}
     }
-    inMemoryOrders = inMemoryOrders.filter((o) => o._id !== req.params.id && o.orderId !== req.params.id);
+
+    const list = loadOrdersFromFile();
+    const filtered = list.filter((o) => o._id !== req.params.id && o.orderId !== req.params.id);
+    saveOrdersToFile(filtered);
+
     res.json({ success: true, message: 'Pesanan berhasil dihapus' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

@@ -1,0 +1,58 @@
+[
+  {
+    "_id": "prod_1",
+    "name": "Kaos Oversize Hitam Clover",
+    "category": "Kaos",
+    "price": 89000,
+    "stock": 50,
+    "rating": 4.8,
+    "sold": 1200,
+    "description": "Kaos oversize premium dengan bahan cotton combed 30s. Nyaman dipakai sehari-hari, cocok untuk gaya streetwear.",
+    "sizes": ["S", "M", "L", "XL"],
+    "isActive": true,
+    "image": "/assets/prod-1.jpg",
+    "createdAt": "2026-11-20T00:00:00.000Z"
+  },
+  {
+    "_id": "prod_2",
+    "name": "Kaos Putih Basic Ladsclub",
+    "category": "Kaos",
+    "price": 75000,
+    "stock": 45,
+    "rating": 4.9,
+    "sold": 980,
+    "description": "Kaos basic putih dengan logo Clover Ladsclub. Bahan premium cotton combed 24s.",
+    "sizes": ["S", "M", "L", "XL"],
+    "isActive": true,
+    "image": "/assets/prod-2.jpg",
+    "createdAt": "2026-11-20T00:00:00.000Z"
+  },
+  {
+    "_id": "prod_3",
+    "name": "Hoodie Hitam Clover Club",
+    "category": "Hoodie",
+    "price": 199000,
+    "stock": 30,
+    "rating": 4.7,
+    "sold": 2100,
+    "description": "Hoodie hitam premium dengan bahan fleece tebal. Desain minimalis dengan logo Clover di dada.",
+    "sizes": ["S", "M", "L", "XL"],
+    "isActive": true,
+    "image": "/assets/prod-3.jpg",
+    "createdAt": "2026-11-20T00:00:00.000Z"
+  },
+  {
+    "_id": "prod_4",
+    "name": "Hoodie Putih Clover Ladsclub",
+    "category": "Hoodie",
+    "price": 199000,
+    "stock": 35,
+    "rating": 4.8,
+    "sold": 1500,
+    "description": "Hoodie putih clean look dari Clover Ladsclub. Cocok untuk tampilan kasual.",
+    "sizes": ["S", "M", "L", "XL"],
+    "isActive": true,
+    "image": "/assets/prod-4.jpg",
+    "createdAt": "2026-11-20T00:00:00.000Z"
+  }
+]

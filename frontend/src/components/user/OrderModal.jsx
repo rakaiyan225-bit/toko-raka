@@ -21,7 +21,7 @@ const OrderModal = ({ isOpen, onClose, items = [], totalAmount = 0, onSuccess })
         if (saved.name) setName(saved.name);
         if (saved.phone) setPhone(saved.phone);
         if (saved.address) setAddress(saved.address);
-      } catch (e) {}
+      } catch (e) { }
     }
   }, [isOpen]);
 
@@ -121,7 +121,7 @@ const OrderModal = ({ isOpen, onClose, items = [], totalAmount = 0, onSuccess })
     ).join('\n');
 
     const msg =
-      `Halo Admin SMECHA / CLOVER LADSCLUB,\n` +
+      `Halo Admin CLOVER LADSCLUB,\n` +
       `Saya mau konfirmasi pesanan:\n\n` +
       `*ID Pesanan:* ${orderId}\n` +
       `*Nama:* ${name.trim()}\n` +

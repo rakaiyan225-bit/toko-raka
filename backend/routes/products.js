@@ -1,18 +1,44 @@
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
+const path = require('path');
+const fs = require('fs');
 const Product = require('../models/Product');
 const upload = require('../middleware/upload');
 
-const fallbackProducts = [];
+const DATA_FILE = path.join(__dirname, '..', 'data', 'products.json');
 
-let inMemoryProducts = [];
+// Helper untuk membaca dari file JSON permanen
+const loadProductsFromFile = () => {
+  try {
+    if (fs.existsSync(DATA_FILE)) {
+      const content = fs.readFileSync(DATA_FILE, 'utf-8');
+      return JSON.parse(content || '[]');
+    }
+  } catch (e) {
+    console.warn('[Products File] Read error:', e.message);
+  }
+  return [];
+};
+
+// Helper untuk menyimpan ke file JSON permanen
+const saveProductsToFile = (products) => {
+  try {
+    const dir = path.dirname(DATA_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(DATA_FILE, JSON.stringify(products, null, 2), 'utf-8');
+  } catch (e) {
+    console.warn('[Products File] Write error:', e.message);
+  }
+};
 
 // GET / - List all products
 router.get('/', async (req, res) => {
-  try {
-    if (mongoose.connection.readyState === 1) {
-      const { category, search, page = 1, limit = 10 } = req.query;
+  const { category, search, page = 1, limit = 50 } = req.query;
+
+  // 1. Coba dari MongoDB jika koneksi aktif
+  if (mongoose.connection.readyState === 1) {
+    try {
       const query = {};
       if (category && category !== 'Semua') query.category = category;
       if (search) query.name = { $regex: search, $options: 'i' };
@@ -24,24 +50,39 @@ router.get('/', async (req, res) => {
         .skip(skip)
         .limit(parseInt(limit));
 
-      return res.json({
-        success: true,
-        data: products,
-        pagination: {
-          total,
-          page: parseInt(page),
-          limit: parseInt(limit),
-          totalPages: Math.ceil(total / parseInt(limit)),
-        },
-      });
+      // Jika MongoDB ada isinya, kembalikan data MongoDB
+      if (products.length > 0) {
+        return res.json({
+          success: true,
+          data: products,
+          pagination: {
+            total,
+            page: parseInt(page),
+            limit: parseInt(limit),
+            totalPages: Math.ceil(total / parseInt(limit)),
+          },
+        });
+      }
+    } catch (err) {
+      console.warn('[Products] DB query error, fallback to file:', err.message);
     }
-  } catch (err) {
-    console.warn('[Products] DB query error, using in-memory data:', err.message);
   }
 
-  // Fallback in-memory response
-  let list = [...inMemoryProducts];
-  const { category, search } = req.query;
+  // 2. Fallback ke File JSON permanen (Data tidak akan pernah hilang meski refresh/server restart/buka di HP!)
+  let list = loadProductsFromFile();
+
+  // Sinkronkan ke MongoDB di background jika MongoDB terkoneksi
+  if (mongoose.connection.readyState === 1 && list.length > 0) {
+    Product.countDocuments().then(async (count) => {
+      if (count === 0) {
+        try {
+          await Product.insertMany(list);
+          console.log(`✅ [MongoDB Auto-Sync] ${list.length} produk disinkronkan ke MongoDB Atlas`);
+        } catch (e) {}
+      }
+    }).catch(() => {});
+  }
+
   if (category && category !== 'Semua') list = list.filter((p) => p.category === category);
   if (search) list = list.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()));
 
@@ -51,7 +92,7 @@ router.get('/', async (req, res) => {
     pagination: {
       total: list.length,
       page: 1,
-      limit: 10,
+      limit: parseInt(limit),
       totalPages: 1,
     },
   });
@@ -59,15 +100,17 @@ router.get('/', async (req, res) => {
 
 // GET /:id - Single product
 router.get('/:id', async (req, res) => {
-  try {
-    if (mongoose.connection.readyState === 1) {
+  if (mongoose.connection.readyState === 1) {
+    try {
       const product = await Product.findById(req.params.id);
       if (product) return res.json({ success: true, data: product });
-    }
-  } catch (err) {}
+    } catch (err) {}
+  }
 
-  const found = inMemoryProducts.find((p) => p._id === req.params.id);
+  const list = loadProductsFromFile();
+  const found = list.find((p) => p._id === req.params.id);
   if (found) return res.json({ success: true, data: found });
+
   res.status(404).json({ success: false, message: 'Produk tidak ditemukan' });
 });
 
@@ -84,19 +127,41 @@ router.post('/', upload.single('image'), async (req, res) => {
       productData.sizes = productData.sizes.split(',').map((s) => s.trim());
     }
 
+    const isProductActive = !(
+      productData.isActive === false ||
+      productData.isActive === 'false' ||
+      productData.isActive === 0 ||
+      productData.isActive === '0' ||
+      productData.isActive === 'off'
+    );
+    productData.isActive = isProductActive;
+
+    let createdProduct = null;
+
     if (mongoose.connection.readyState === 1) {
-      const product = await Product.create(productData);
-      return res.status(201).json({ success: true, data: product });
+      try {
+        createdProduct = await Product.create(productData);
+      } catch (dbErr) {
+        console.warn('[Products DB Create error]:', dbErr.message);
+      }
     }
 
-    const newProd = {
-      _id: 'prod_' + Date.now(),
-      ...productData,
-      rating: 5.0,
-      sold: 0,
-      createdAt: new Date(),
-    };
-    inMemoryProducts.unshift(newProd);
+    const newProd = createdProduct
+      ? createdProduct.toObject()
+      : {
+          _id: 'prod_' + Date.now(),
+          ...productData,
+          rating: 5.0,
+          sold: 0,
+          isActive: isProductActive,
+          createdAt: new Date().toISOString(),
+        };
+
+    // Selalu simpan ke File JSON permanen agar tidak hilang di perangkat lain
+    const list = loadProductsFromFile();
+    const updated = [newProd, ...list.filter((p) => p._id !== newProd._id)];
+    saveProductsToFile(updated);
+
     res.status(201).json({ success: true, data: newProd });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -116,15 +181,28 @@ router.put('/:id', upload.single('image'), async (req, res) => {
       updateData.sizes = updateData.sizes.split(',').map((s) => s.trim());
     }
 
-    if (mongoose.connection.readyState === 1) {
-      const product = await Product.findByIdAndUpdate(req.params.id, updateData, { new: true });
-      if (product) return res.json({ success: true, data: product });
+    if (updateData.isActive !== undefined) {
+      updateData.isActive = !(
+        updateData.isActive === false ||
+        updateData.isActive === 'false' ||
+        updateData.isActive === 0 ||
+        updateData.isActive === '0' ||
+        updateData.isActive === 'off'
+      );
     }
 
-    const idx = inMemoryProducts.findIndex((p) => p._id === req.params.id);
+    if (mongoose.connection.readyState === 1) {
+      try {
+        await Product.findByIdAndUpdate(req.params.id, updateData, { new: true });
+      } catch (e) {}
+    }
+
+    const list = loadProductsFromFile();
+    const idx = list.findIndex((p) => p._id === req.params.id);
     if (idx !== -1) {
-      inMemoryProducts[idx] = { ...inMemoryProducts[idx], ...updateData };
-      return res.json({ success: true, data: inMemoryProducts[idx] });
+      list[idx] = { ...list[idx], ...updateData };
+      saveProductsToFile(list);
+      return res.json({ success: true, data: list[idx] });
     }
 
     res.status(404).json({ success: false, message: 'Produk tidak ditemukan' });
@@ -137,9 +215,15 @@ router.put('/:id', upload.single('image'), async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     if (mongoose.connection.readyState === 1) {
-      await Product.findByIdAndDelete(req.params.id);
+      try {
+        await Product.findByIdAndDelete(req.params.id);
+      } catch (e) {}
     }
-    inMemoryProducts = inMemoryProducts.filter((p) => p._id !== req.params.id);
+
+    const list = loadProductsFromFile();
+    const filtered = list.filter((p) => p._id !== req.params.id);
+    saveProductsToFile(filtered);
+
     res.json({ success: true, message: 'Produk berhasil dihapus' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

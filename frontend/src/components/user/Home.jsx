@@ -8,10 +8,7 @@ const hardcodedProducts = [];
 
 const categories = [
   { name: 'Kaos', icon: '👕' },
-  { name: 'Hoodie', icon: '🧥' },
-  { name: 'Jaket', icon: '🥋' },
-  { name: 'Kemeja', icon: '👔' },
-  { name: 'T-Shirt', icon: '👚' },
+
   { name: 'Celana', icon: '👖' },
   { name: 'Aksesori', icon: '🧢' },
 ];
@@ -50,18 +47,23 @@ const Home = () => {
         if (res.data && res.data.success && Array.isArray(res.data.data)) {
           remoteList = res.data.data;
         }
-      } catch {}
+      } catch { }
 
       let localList = [];
       try {
         localList = JSON.parse(localStorage.getItem('clover_custom_products') || '[]');
-      } catch {}
+      } catch { }
 
       const map = new Map();
       remoteList.forEach((p) => map.set(p._id, p));
       localList.forEach((p) => {
-        if (!map.has(p._id) || (!map.get(p._id).image && p.image)) {
+        if (!map.has(p._id)) {
           map.set(p._id, p);
+        } else {
+          const remoteItem = map.get(p._id);
+          if (!remoteItem.image && p.image) {
+            remoteItem.image = p.image;
+          }
         }
       });
 
@@ -104,20 +106,20 @@ const Home = () => {
       },
     ];
     localStorage.setItem('cart', JSON.stringify(cart));
-
-    const user = JSON.parse(localStorage.getItem('user') || 'null');
-    if (!user) {
-      showToast('Silakan login terlebih dahulu untuk melanjutkan pembelian', 'warning');
-      setIsAuthOpen(true);
-      return;
-    }
     navigate('/checkout');
   };
 
   const searchQuery = searchParams.get('search') || '';
   const filteredProducts = products.filter((p) => {
     // Jika admin menonaktifkan produk, jangan tampilkan di halaman user
-    if (p.isActive === false) return false;
+    const isInactive =
+      p.isActive === false ||
+      p.isActive === 'false' ||
+      p.isActive === 0 ||
+      p.isActive === '0' ||
+      p.isActive === 'off' ||
+      p.status === 'Nonaktif';
+    if (isInactive) return false;
     const matchCat = !activeCategory || p.category === activeCategory;
     const matchSearch = !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase());
     return matchCat && matchSearch;
@@ -131,18 +133,18 @@ const Home = () => {
           <div className="user-promo-banner">
             {/* Orange Corner Tag: PROMO 50% OFF */}
             <div className="promo-top-badge">
-              <span className="badge-promo-text">PROMO</span>
-              <span className="badge-discount-text">50% OFF</span>
+              <span className="badge-promo-text">☘️🍻💚</span>
+              <span className="badge-discount-text">SLAINTE</span>
             </div>
 
             {/* Left Content */}
             <div className="promo-left-details">
               <h1 className="promo-main-title">
-                PROMO 9.9<br />
-                FLASH SALE
+                CELTIC PUNK<br />
+                FOOTBALL
               </h1>
-              <p className="promo-tagline">Diskon hingga 50% + Gratis Ongkir!</p>
-              <p className="promo-schedule">Hanya 9–11 Sept</p>
+              <p className="promo-tagline">Celtic Punk Football adalah budaya suporter yang menggabungkan musik punk Irlandia, semangat kelas pekerja, dan loyalitas tribun. Rame, solid, anti-rasis</p>
+              <p className="promo-schedule">⚓</p>
               <a href="#produk-rekomendasi" className="btn-promo-buy-now">
                 BELI SEKARANG
               </a>
