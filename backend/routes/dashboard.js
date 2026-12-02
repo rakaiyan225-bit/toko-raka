@@ -1,11 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const mongoose = require('mongoose');
 const path = require('path');
 const fs = require('fs');
-const Product = require('../models/Product');
-const Order = require('../models/Order');
-const Customer = require('../models/Customer');
+const { getSupabase, mapRow } = require('../config/supabase');
 
 const PRODUCTS_FILE = path.join(__dirname, '..', 'data', 'products.json');
 const ORDERS_FILE = path.join(__dirname, '..', 'data', 'orders.json');
@@ -30,48 +27,40 @@ const loadOrdersFromFile = () => {
 
 // GET /stats - Dashboard statistics
 router.get('/stats', async (req, res) => {
-  let totalProducts = 0;
-  let totalOrders = 0;
-  let totalCustomers = 0;
-  let diprosesCount = 0;
-  let dikirimCount = 0;
-  let selesaiCount = 0;
-  let totalSales = 0;
+  const supabase = getSupabase();
 
-  if (mongoose.connection.readyState === 1) {
+  if (supabase) {
     try {
-      totalProducts = await Product.countDocuments();
-      totalOrders = await Order.countDocuments();
-      totalCustomers = await Customer.countDocuments();
-
-      diprosesCount = await Order.countDocuments({ status: 'Diproses' });
-      dikirimCount = await Order.countDocuments({ status: 'Dikirim' });
-      selesaiCount = await Order.countDocuments({ status: 'Selesai' });
-
-      const salesAgg = await Order.aggregate([
-        { $match: { status: { $ne: 'Dibatalkan' } } },
-        { $group: { _id: null, totalSales: { $sum: '$totalAmount' } } },
+      const [{ data: prodRows }, { data: ordRows }, { data: custRows }] = await Promise.all([
+        supabase.from('products').select('id'),
+        supabase.from('orders').select('totalAmount, status, customer'),
+        supabase.from('customers').select('id'),
       ]);
-      totalSales = salesAgg.length > 0 ? salesAgg[0].totalSales : 0;
 
-      if (totalOrders > 0 || totalProducts > 0) {
-        return res.json({
-          success: true,
-          data: {
-            totalSales,
-            totalOrders,
-            totalProducts,
-            totalCustomers,
-            orderCounts: {
-              diproses: diprosesCount,
-              dikirim: dikirimCount,
-              selesai: selesaiCount,
-            },
+      const orders = ordRows || [];
+      const diprosesCount = orders.filter((o) => !o.status || o.status === 'Diproses').length;
+      const dikirimCount = orders.filter((o) => o.status === 'Dikirim').length;
+      const selesaiCount = orders.filter((o) => o.status === 'Selesai').length;
+      const totalSales = orders
+        .filter((o) => o.status !== 'Dibatalkan')
+        .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+
+      return res.json({
+        success: true,
+        data: {
+          totalSales,
+          totalOrders: orders.length,
+          totalProducts: (prodRows || []).length,
+          totalCustomers: (custRows || []).length,
+          orderCounts: {
+            diproses: diprosesCount,
+            dikirim: dikirimCount,
+            selesai: selesaiCount,
           },
-        });
-      }
+        },
+      });
     } catch (error) {
-      console.warn('[Dashboard Stats DB Warning]:', error.message);
+      console.warn('[Dashboard Stats Supabase Warning]:', error.message);
     }
   }
 
@@ -79,12 +68,10 @@ router.get('/stats', async (req, res) => {
   const fileProducts = loadProductsFromFile();
   const fileOrders = loadOrdersFromFile();
 
-  totalProducts = fileProducts.length;
-  totalOrders = fileOrders.length;
-  diprosesCount = fileOrders.filter((o) => !o.status || o.status === 'Diproses').length;
-  dikirimCount = fileOrders.filter((o) => o.status === 'Dikirim').length;
-  selesaiCount = fileOrders.filter((o) => o.status === 'Selesai').length;
-  totalSales = fileOrders
+  const diprosesCount = fileOrders.filter((o) => !o.status || o.status === 'Diproses').length;
+  const dikirimCount = fileOrders.filter((o) => o.status === 'Dikirim').length;
+  const selesaiCount = fileOrders.filter((o) => o.status === 'Selesai').length;
+  const totalSales = fileOrders
     .filter((o) => o.status !== 'Dibatalkan')
     .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
 
@@ -93,15 +80,14 @@ router.get('/stats', async (req, res) => {
     if (o.customer?.phone) customerPhones.add(o.customer.phone);
     else if (o.customer?.name) customerPhones.add(o.customer.name);
   });
-  totalCustomers = customerPhones.size || 0;
 
   res.json({
     success: true,
     data: {
       totalSales,
-      totalOrders,
-      totalProducts,
-      totalCustomers,
+      totalOrders: fileOrders.length,
+      totalProducts: fileProducts.length,
+      totalCustomers: customerPhones.size || 0,
       orderCounts: {
         diproses: diprosesCount,
         dikirim: dikirimCount,
@@ -114,49 +100,22 @@ router.get('/stats', async (req, res) => {
 // GET /sales-chart - Monthly sales data for chart (Jan-Sep)
 router.get('/sales-chart', async (req, res) => {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep'];
+  let orders = [];
+  const supabase = getSupabase();
 
-  if (mongoose.connection.readyState === 1) {
+  if (supabase) {
     try {
-      const currentYear = new Date().getFullYear();
-      const salesData = await Order.aggregate([
-        {
-          $match: {
-            status: { $ne: 'Dibatalkan' },
-            createdAt: {
-              $gte: new Date(`${currentYear}-01-01`),
-              $lte: new Date(`${currentYear}-12-31`),
-            },
-          },
-        },
-        {
-          $group: {
-            _id: { $month: '$createdAt' },
-            total: { $sum: '$totalAmount' },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ]);
-
-      if (salesData.length > 0) {
-        const chartData = months.map((month, index) => {
-          const found = salesData.find((s) => s._id === index + 1);
-          return {
-            month,
-            sales: found ? found.total : 0,
-          };
-        });
-        return res.json({ success: true, data: chartData });
-      }
+      const { data } = await supabase.from('orders').select('totalAmount, status, createdAt');
+      if (data) orders = data;
     } catch (error) {
-      console.warn('[Dashboard Chart DB Warning]:', error.message);
+      console.warn('[Dashboard Chart Supabase Warning]:', error.message);
     }
+  } else {
+    orders = loadOrdersFromFile();
   }
 
-  // Fallback calculate from file orders
-  const fileOrders = loadOrdersFromFile();
   const monthlyTotals = new Array(months.length).fill(0);
-
-  fileOrders.forEach((order) => {
+  orders.forEach((order) => {
     if (order.status !== 'Dibatalkan') {
       const d = order.createdAt ? new Date(order.createdAt) : new Date();
       const mIdx = d.getMonth();
@@ -176,22 +135,24 @@ router.get('/sales-chart', async (req, res) => {
 
 // GET /recent-orders - Last 10 orders
 router.get('/recent-orders', async (req, res) => {
-  if (mongoose.connection.readyState === 1) {
+  const supabase = getSupabase();
+
+  if (supabase) {
     try {
-      const orders = await Order.find()
-        .populate('items.product', 'name image price')
-        .sort({ createdAt: -1 })
+      const { data } = await supabase
+        .from('orders')
+        .select('*')
+        .order('createdAt', { ascending: false })
         .limit(10);
 
-      if (orders.length > 0) {
-        return res.json({ success: true, data: orders });
+      if (data) {
+        return res.json({ success: true, data: data.map(mapRow) });
       }
     } catch (error) {
-      console.warn('[Recent Orders DB Warning]:', error.message);
+      console.warn('[Recent Orders Supabase Warning]:', error.message);
     }
   }
 
-  // Fallback from file
   const fileOrders = loadOrdersFromFile();
   const sorted = [...fileOrders].sort(
     (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)

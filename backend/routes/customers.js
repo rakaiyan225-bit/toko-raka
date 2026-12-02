@@ -1,39 +1,32 @@
 const express = require('express');
 const router = express.Router();
-const mongoose = require('mongoose');
-const Customer = require('../models/Customer');
-const User = require('../models/User');
-
-const fallbackCustomers = [];
+const { getSupabase, mapRow } = require('../config/supabase');
 
 let inMemoryCustomers = [];
 
 // GET / - List all customers
 router.get('/', async (req, res) => {
-  try {
-    if (mongoose.connection.readyState === 1) {
-      const { search, page = 1, limit = 50 } = req.query;
-      const query = {};
-      if (search) {
-        query.$or = [
-          { name: { $regex: search, $options: 'i' } },
-          { email: { $regex: search, $options: 'i' } },
-        ];
-      }
-      
-      const customers = await Customer.find(query).sort({ createdAt: -1 });
+  const { search, page = 1, limit = 50 } = req.query;
+  const supabase = getSupabase();
 
-      // Juga ambil user yang sudah register
-      const users = await User.find({ role: 'user' }).sort({ createdAt: -1 });
-      
+  if (supabase) {
+    try {
+      const [{ data: custRows }, { data: userRows }] = await Promise.all([
+        supabase.from('customers').select('*').order('createdAt', { ascending: false }),
+        supabase.from('users').select('*').eq('role', 'user').order('createdAt', { ascending: false }),
+      ]);
+
       const customerMap = new Map();
-      customers.forEach((c) => customerMap.set(c.email.toLowerCase(), c.toObject()));
-      
-      users.forEach((u) => {
-        const emailKey = u.email.toLowerCase();
-        if (!customerMap.has(emailKey)) {
-          customerMap.set(emailKey, {
-            _id: u._id,
+      (custRows || []).forEach((c) => {
+        const key = (c.email && c.email !== '-' ? c.email : c.phone || c.id).toLowerCase();
+        customerMap.set(key, mapRow(c));
+      });
+
+      (userRows || []).forEach((u) => {
+        const key = (u.email || u.id).toLowerCase();
+        if (!customerMap.has(key)) {
+          customerMap.set(key, {
+            _id: u.id,
             name: u.name,
             email: u.email,
             phone: u.phone || '-',
@@ -65,13 +58,12 @@ router.get('/', async (req, res) => {
           totalPages: Math.ceil(filtered.length / parseInt(limit)) || 1,
         },
       });
+    } catch (err) {
+      console.warn('[Customers Supabase] Using fallback:', err.message);
     }
-  } catch (err) {
-    console.warn('[Customers] Using fallback data:', err.message);
   }
 
   let list = [...inMemoryCustomers];
-  const { search } = req.query;
   if (search) {
     list = list.filter(
       (c) =>
@@ -95,12 +87,17 @@ router.get('/', async (req, res) => {
 
 // GET /:id - Single customer
 router.get('/:id', async (req, res) => {
-  try {
-    if (mongoose.connection.readyState === 1) {
-      const customer = await Customer.findById(req.params.id);
-      if (customer) return res.json({ success: true, data: customer });
-    }
-  } catch (err) {}
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from('customers')
+        .select('*')
+        .eq('id', req.params.id)
+        .single();
+      if (data) return res.json({ success: true, data: mapRow(data) });
+    } catch (err) {}
+  }
 
   const found = inMemoryCustomers.find((c) => c._id === req.params.id);
   if (found) return res.json({ success: true, data: found });
@@ -110,57 +107,60 @@ router.get('/:id', async (req, res) => {
 // POST / - Create customer
 router.post('/', async (req, res) => {
   try {
-    if (mongoose.connection.readyState === 1) {
-      const customer = await Customer.create(req.body);
-      return res.status(201).json({ success: true, data: customer });
+    const id = 'cust_' + Date.now();
+    const newRow = {
+      id,
+      name: req.body.name || 'Pelanggan',
+      email: req.body.email || '-',
+      phone: req.body.phone || '-',
+      totalOrders: Number(req.body.totalOrders) || 0,
+      totalSpent: Number(req.body.totalSpent) || 0,
+      status: req.body.status || 'Aktif',
+      createdAt: new Date().toISOString(),
+    };
+
+    const supabase = getSupabase();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('customers')
+        .insert([newRow])
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return res.status(201).json({ success: true, data: mapRow(data) });
     }
 
-    const newCust = {
-      _id: 'cust_' + Date.now(),
-      totalOrders: 0,
-      totalSpent: 0,
-      status: 'Aktif',
-      ...req.body,
-      createdAt: new Date(),
-    };
-    inMemoryCustomers.unshift(newCust);
-    res.status(201).json({ success: true, data: newCust });
+    const created = mapRow(newRow);
+    inMemoryCustomers.unshift(created);
+    res.status(201).json({ success: true, data: created });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
   }
 });
 
-// PUT /:id - Update customer
-router.put('/:id', async (req, res) => {
+// PUT /:id/status - Toggle status
+router.put('/:id/status', async (req, res) => {
   try {
-    if (mongoose.connection.readyState === 1) {
-      const customer = await Customer.findByIdAndUpdate(req.params.id, req.body, { new: true });
-      if (customer) return res.json({ success: true, data: customer });
+    const { status } = req.body;
+    const supabase = getSupabase();
+    if (supabase) {
+      const { data } = await supabase
+        .from('customers')
+        .update({ status })
+        .eq('id', req.params.id)
+        .select()
+        .single();
+      if (data) return res.json({ success: true, data: mapRow(data) });
     }
 
-    const idx = inMemoryCustomers.findIndex((c) => c._id === req.params.id);
-    if (idx !== -1) {
-      inMemoryCustomers[idx] = { ...inMemoryCustomers[idx], ...req.body };
-      return res.json({ success: true, data: inMemoryCustomers[idx] });
+    const found = inMemoryCustomers.find((c) => c._id === req.params.id);
+    if (found) {
+      found.status = status;
+      return res.json({ success: true, data: found });
     }
-
     res.status(404).json({ success: false, message: 'Pelanggan tidak ditemukan' });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
-  }
-});
-
-// DELETE /:id - Delete customer
-router.delete('/:id', async (req, res) => {
-  try {
-    if (mongoose.connection.readyState === 1) {
-      await Customer.findByIdAndDelete(req.params.id);
-      await User.findByIdAndDelete(req.params.id);
-    }
-    inMemoryCustomers = inMemoryCustomers.filter((c) => c._id !== req.params.id);
-    res.json({ success: true, message: 'Pelanggan berhasil dihapus' });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
   }
 });
 

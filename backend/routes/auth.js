@@ -1,10 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const mongoose = require('mongoose');
-const User = require('../models/User');
-const Customer = require('../models/Customer');
+const { getSupabase } = require('../config/supabase');
 
-// Fallback in-memory demo users
 const fallbackUsers = [
   {
     id: 'u1',
@@ -24,14 +21,20 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Email dan password wajib diisi' });
     }
 
-    if (mongoose.connection.readyState === 1) {
-      const user = await User.findOne({ email: email.toLowerCase() });
+    const supabase = getSupabase();
+    if (supabase) {
+      const { data: user } = await supabase
+        .from('users')
+        .select('*')
+        .eq('email', email.toLowerCase())
+        .single();
+
       if (user && user.password === password) {
         return res.json({
           success: true,
           message: 'Login berhasil',
           user: {
-            id: user._id,
+            id: user.id,
             name: user.name,
             email: user.email,
             phone: user.phone,
@@ -41,7 +44,6 @@ router.post('/login', async (req, res) => {
       }
     }
 
-    // Fallback or demo match
     const found = fallbackUsers.find((u) => u.email.toLowerCase() === email.toLowerCase());
     if (found || email.includes('@')) {
       const userProfile = found || {
@@ -73,43 +75,57 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Nama, email, dan password wajib diisi' });
     }
 
-    if (mongoose.connection.readyState === 1) {
-      const existing = await User.findOne({ email: email.toLowerCase() });
+    const supabase = getSupabase();
+    if (supabase) {
+      const { data: existing } = await supabase
+        .from('users')
+        .select('id')
+        .eq('email', email.toLowerCase())
+        .single();
+
       if (existing) {
         return res.status(400).json({ success: false, message: 'Email sudah terdaftar' });
       }
 
-      const newUser = await User.create({
-        name,
-        email: email.toLowerCase(),
-        phone,
-        password,
-        role: 'user',
-      });
-
-      // Otomatis masukkan ke daftar Customer agar muncul di Admin Pelanggan
-      try {
-        await Customer.findOneAndUpdate(
-          { email: email.toLowerCase() },
+      const id = 'user_' + Date.now();
+      const { data: newUser, error } = await supabase
+        .from('users')
+        .insert([
           {
+            id,
+            name,
+            email: email.toLowerCase(),
+            phone: phone || '-',
+            password,
+            role: 'user',
+            createdAt: new Date().toISOString(),
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) throw new Error(error.message);
+
+      try {
+        await supabase.from('customers').insert([
+          {
+            id: 'cust_' + Date.now(),
             name,
             email: email.toLowerCase(),
             phone: phone || '-',
             status: 'Aktif',
             totalOrders: 0,
             totalSpent: 0,
+            createdAt: new Date().toISOString(),
           },
-          { upsert: true, new: true }
-        );
-      } catch (errCust) {
-        console.warn('Auto create customer error:', errCust.message);
-      }
+        ]);
+      } catch (e) {}
 
       return res.status(201).json({
         success: true,
-        message: 'Pendaftaran akun berhasil',
+        message: 'Registrasi berhasil!',
         user: {
-          id: newUser._id,
+          id: newUser.id,
           name: newUser.name,
           email: newUser.email,
           phone: newUser.phone,
@@ -118,29 +134,22 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    // Fallback registration
     const newUser = {
       id: 'u_' + Date.now(),
       name,
       email: email.toLowerCase(),
-      phone: phone || '',
+      phone: phone || '-',
       role: 'user',
     };
-    fallbackUsers.push(newUser);
 
-    return res.status(201).json({
+    res.status(201).json({
       success: true,
-      message: 'Pendaftaran akun berhasil',
+      message: 'Registrasi berhasil!',
       user: newUser,
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
-});
-
-// GET /api/auth/me
-router.get('/me', (req, res) => {
-  res.json({ success: true, message: 'Auth endpoint is active' });
 });
 
 module.exports = router;
