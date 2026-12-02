@@ -38,6 +38,14 @@ if (!fs.existsSync(uploadsDir)) {
 
 app.use('/uploads', express.static(uploadsDir));
 
+// Pastikan MongoDB terkoneksi sebelum memproses API (penting untuk Vercel serverless cold start)
+app.use('/api', async (req, res, next) => {
+  try {
+    await connectDB();
+  } catch (e) {}
+  next();
+});
+
 // Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/products', require('./routes/products'));

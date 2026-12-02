@@ -30,8 +30,18 @@ dns.lookup = (hostname, options, callback) => {
   return originalLookup.call(dns, hostname, options, callback);
 };
 
+let connectionPromise = null;
+
 const connectDB = async () => {
-  try {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
+  if (connectionPromise) {
+    return connectionPromise;
+  }
+
+  connectionPromise = (async () => {
+    try {
     const uri = process.env.MONGODB_URI;
 
     // Validasi URI kosong
@@ -81,7 +91,9 @@ const connectDB = async () => {
     });
     console.log(`✅ [MongoDB] Berhasil terhubung ke: ${conn.connection.host}`);
     console.log(`✅ [MongoDB] Database: ${conn.connection.name}`);
+    return conn;
   } catch (error) {
+    connectionPromise = null;
     console.error(`❌ [MongoDB] Koneksi gagal: ${error.message}`);
     console.error('');
     if (error.message.includes('ENOTFOUND') || error.message.includes('querySrv')) {
@@ -93,6 +105,9 @@ const connectDB = async () => {
     }
     console.error('   Server tetap berjalan tanpa database.');
   }
+  })();
+
+  return connectionPromise;
 };
 
 module.exports = connectDB;

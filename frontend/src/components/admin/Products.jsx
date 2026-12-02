@@ -46,22 +46,56 @@ const Products = () => {
         if (res.data && res.data.success && Array.isArray(res.data.data)) {
           remoteList = res.data.data;
         }
-      } catch (e) {}
+      } catch (e) { }
 
       // Ambil dari localStorage cache agar tidak hilang saat refresh
       let localList = [];
       try {
         localList = JSON.parse(localStorage.getItem('clover_custom_products') || '[]');
-      } catch (e) {}
+      } catch (e) { }
 
-      // Gabungkan data: utamakan produk dengan gambar
+      // Gabungkan data: utamakan data dari server/MongoDB
       const map = new Map();
       remoteList.forEach((p) => map.set(p._id, p));
-      localList.forEach((p) => {
+
+      // Jika ada produk lokal (prod_...) yang belum tersinkron ke MongoDB (misal dibuat saat offline), sinkronkan otomatis!
+      let needsLocalUpdate = false;
+      const syncedLocalList = [...localList];
+      for (let i = 0; i < syncedLocalList.length; i++) {
+        const p = syncedLocalList[i];
+        const isLocalOnly = String(p._id).startsWith('prod_');
+        const existsRemote = remoteList.some(
+          (rp) => rp._id === p._id || (rp.name === p.name && rp.price === p.price)
+        );
+        if (isLocalOnly && !existsRemote) {
+          try {
+            const syncRes = await axios.post('/api/products', {
+              name: p.name,
+              category: p.category || 'Kaos',
+              price: Number(p.price) || 0,
+              stock: Number(p.stock) || 0,
+              description: p.description || '',
+              isActive: p.isActive !== false,
+              image: p.image || '',
+            });
+            if (syncRes.data && syncRes.data.success && syncRes.data.data) {
+              syncedLocalList[i] = syncRes.data.data;
+              map.set(syncRes.data.data._id, syncRes.data.data);
+              needsLocalUpdate = true;
+              continue;
+            }
+          } catch (e) {}
+        }
         if (!map.has(p._id) || (!map.get(p._id).image && p.image)) {
           map.set(p._id, p);
         }
-      });
+      }
+
+      if (needsLocalUpdate) {
+        try {
+          localStorage.setItem('clover_custom_products', JSON.stringify(syncedLocalList));
+        } catch (e) {}
+      }
 
       const merged = Array.from(map.values());
       if (merged.length > 0) {
@@ -74,19 +108,52 @@ const Products = () => {
   const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (file) {
-      const sizeMB = (file.size / (1024 * 1024)).toFixed(1) + 'MB';
-
-      // Baca sebagai Base64 agar tersimpan permanen di database dan localStorage
       const reader = new FileReader();
       reader.onloadend = () => {
-        setFormData((prev) => ({
-          ...prev,
-          imageName: file.name,
-          imageSize: sizeMB,
-          imagePreview: reader.result,
-          image: reader.result, // Data URL base64
-          file: file,
-        }));
+        const img = new Image();
+        img.onload = () => {
+          // Kompres gambar maks 800px agar ringan untuk Vercel & MongoDB (< 200KB)
+          const maxDim = 800;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          const approxKB = Math.round((compressedDataUrl.length * 3) / 4 / 1024);
+          const sizeLabel = approxKB >= 1024 ? (approxKB / 1024).toFixed(1) + 'MB' : approxKB + 'KB';
+
+          setFormData((prev) => ({
+            ...prev,
+            imageName: file.name,
+            imageSize: sizeLabel,
+            imagePreview: compressedDataUrl,
+            image: compressedDataUrl,
+            file: file,
+          }));
+        };
+        img.onerror = () => {
+          const sizeMB = (file.size / (1024 * 1024)).toFixed(1) + 'MB';
+          setFormData((prev) => ({
+            ...prev,
+            imageName: file.name,
+            imageSize: sizeMB,
+            imagePreview: reader.result,
+            image: reader.result,
+            file: file,
+          }));
+        };
+        img.src = reader.result;
       };
       reader.readAsDataURL(file);
     }
@@ -144,7 +211,7 @@ const Products = () => {
     setProducts(updatedProducts);
     try {
       localStorage.setItem('clover_custom_products', JSON.stringify(updatedProducts));
-    } catch (e) {}
+    } catch (e) { }
 
     setNotification(editingId ? 'Produk berhasil diperbarui!' : 'Produk berhasil disimpan ke katalog!');
     setTimeout(() => setNotification(''), 4000);
@@ -173,13 +240,13 @@ const Products = () => {
 
     try {
       await axios.put(`/api/products/${product._id}`, { isActive: newActive });
-    } catch (e) {}
+    } catch (e) { }
 
     const updated = products.map((p) => (p._id === product._id ? updatedProduct : p));
     setProducts(updated);
     try {
       localStorage.setItem('clover_custom_products', JSON.stringify(updated));
-    } catch (e) {}
+    } catch (e) { }
 
     setNotification(
       `Status "${product.name}": ${newActive ? 'Aktif (Tampil di halaman user)' : 'Nonaktif (Disembunyikan dari halaman user)'}`
@@ -191,13 +258,13 @@ const Products = () => {
     if (!window.confirm('Yakin ingin menghapus produk ini?')) return;
     try {
       await axios.delete(`/api/products/${id}`);
-    } catch (e) {}
+    } catch (e) { }
 
     const filtered = products.filter((p) => p._id !== id);
     setProducts(filtered);
     try {
       localStorage.setItem('clover_custom_products', JSON.stringify(filtered));
-    } catch (e) {}
+    } catch (e) { }
     setNotification('Produk berhasil dihapus!');
     setTimeout(() => setNotification(''), 3000);
   };
@@ -207,12 +274,12 @@ const Products = () => {
     for (const p of products) {
       try {
         await axios.delete(`/api/products/${p._id}`);
-      } catch (e) {}
+      } catch (e) { }
     }
     setProducts([]);
     try {
       localStorage.removeItem('clover_custom_products');
-    } catch (e) {}
+    } catch (e) { }
     setNotification('Semua produk uji coba telah dihapus!');
     setTimeout(() => setNotification(''), 3000);
   };
@@ -279,11 +346,11 @@ const Products = () => {
                     value={formData.category}
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                   >
-                    <option value="Hoodie">Hoodie</option>
+
                     <option value="Kaos">Kaos</option>
-                    <option value="Jaket">Jaket</option>
-                    <option value="Kemeja">Kemeja</option>
-                    <option value="T-Shirt">T-Shirt</option>
+
+
+
                     <option value="Celana">Celana</option>
                     <option value="Aksesori">Aksesori</option>
                   </select>

@@ -191,18 +191,23 @@ router.put('/:id', upload.single('image'), async (req, res) => {
       );
     }
 
+    let updatedDoc = null;
     if (mongoose.connection.readyState === 1) {
       try {
-        await Product.findByIdAndUpdate(req.params.id, updateData, { new: true });
+        updatedDoc = await Product.findByIdAndUpdate(req.params.id, updateData, { new: true });
       } catch (e) {}
     }
 
     const list = loadProductsFromFile();
-    const idx = list.findIndex((p) => p._id === req.params.id);
+    const idx = list.findIndex((p) => String(p._id) === String(req.params.id));
     if (idx !== -1) {
       list[idx] = { ...list[idx], ...updateData };
       saveProductsToFile(list);
-      return res.json({ success: true, data: list[idx] });
+      return res.json({ success: true, data: updatedDoc || list[idx] });
+    }
+
+    if (updatedDoc) {
+      return res.json({ success: true, data: updatedDoc });
     }
 
     res.status(404).json({ success: false, message: 'Produk tidak ditemukan' });
