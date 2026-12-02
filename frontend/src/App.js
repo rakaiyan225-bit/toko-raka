@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import './App.css';
 
@@ -19,6 +19,21 @@ import Promo from './components/admin/Promo';
 import Laporan from './components/admin/Laporan';
 
 function App() {
+  useEffect(() => {
+    try {
+      const DATA_RESET_VERSION = 'clean_v1';
+      if (localStorage.getItem('clover_data_version') !== DATA_RESET_VERSION) {
+        localStorage.removeItem('clover_custom_products');
+        localStorage.removeItem('clover_custom_orders');
+        localStorage.removeItem('clover_custom_customers');
+        localStorage.removeItem('cart');
+        localStorage.removeItem('clover_user_info');
+        localStorage.removeItem('user');
+        localStorage.setItem('clover_data_version', DATA_RESET_VERSION);
+      }
+    } catch (e) {}
+  }, []);
+
   return (
     <Router>
       <div className="app">
