@@ -1,10 +1,34 @@
 const mongoose = require('mongoose');
 const dns = require('dns');
 
-// Gunakan Google DNS & Cloudflare DNS untuk resolve mongodb+srv SRV record
+// Gunakan Google DNS & Cloudflare DNS untuk resolve mongodb+srv & host Atlas
 try {
   dns.setServers(['8.8.8.8', '8.8.4.4', '1.1.1.1']);
 } catch (e) {}
+
+// Fallback dns.lookup untuk host mongodb.net jika DNS bawaan Windows/hotspot lambat atau timeout
+const originalLookup = dns.lookup;
+dns.lookup = (hostname, options, callback) => {
+  if (typeof options === 'function') {
+    callback = options;
+    options = {};
+  }
+  const opts = typeof options === 'number' ? { family: options } : options || {};
+
+  if (hostname && hostname.includes('mongodb.net')) {
+    return dns.resolve4(hostname, (err, addresses) => {
+      if (!err && addresses && addresses.length > 0) {
+        if (opts.all) {
+          return callback(null, addresses.map((addr) => ({ address: addr, family: 4 })));
+        }
+        return callback(null, addresses[0], 4);
+      }
+      return originalLookup.call(dns, hostname, options, callback);
+    });
+  }
+
+  return originalLookup.call(dns, hostname, options, callback);
+};
 
 const connectDB = async () => {
   try {
@@ -43,10 +67,10 @@ const connectDB = async () => {
     // Coba konek ke MongoDB Atlas
     console.log('🔄 [MongoDB] Menghubungkan ke MongoDB Atlas...');
     let targetUri = uri;
-    if (uri.startsWith('mongodb+srv://') && uri.includes('kommot5.mongodb.net')) {
-      // Otomatis convert ke direct shard untuk mencegah error querySrv pada ISP Windows
+    if (uri.includes('cluster0.kommot5.mongodb.net')) {
+      // Otomatis convert ke direct shard untuk mencegah error querySrv / host SRV pada ISP Windows
       targetUri = uri.replace(
-        /mongodb\+srv:\/\/([^@]+)@cluster0\.kommot5\.mongodb\.net\/?([^?]*)\??(.*)/,
+        /mongodb(?:\+srv)?:\/\/([^@]+)@cluster0\.kommot5\.mongodb\.net\/?([^?]*)\??(.*)/,
         'mongodb://$1@ac-b7duazu-shard-00-00.kommot5.mongodb.net:27017,ac-b7duazu-shard-00-01.kommot5.mongodb.net:27017,ac-b7duazu-shard-00-02.kommot5.mongodb.net:27017/$2?ssl=true&authSource=admin&$3'
       );
     }
