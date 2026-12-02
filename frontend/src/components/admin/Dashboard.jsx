@@ -48,29 +48,29 @@ const Dashboard = () => {
             setOrderCounts(statsRes.data.data.orderCounts);
           }
         }
-      } catch (e) {}
+      } catch (e) { }
 
       try {
         const ordersRes = await axios.get('/api/orders');
         if (ordersRes.data && ordersRes.data.success && Array.isArray(ordersRes.data.data)) {
           remoteOrders = ordersRes.data.data;
         }
-      } catch (e) {}
+      } catch (e) { }
 
       let localOrders = [];
       try {
         localOrders = JSON.parse(localStorage.getItem('clover_custom_orders') || '[]');
-      } catch (e) {}
+      } catch (e) { }
 
       let localProducts = [];
       try {
         localProducts = JSON.parse(localStorage.getItem('clover_custom_products') || '[]');
-      } catch (e) {}
+      } catch (e) { }
 
       let localCusts = [];
       try {
         localCusts = JSON.parse(localStorage.getItem('clover_custom_customers') || '[]');
-      } catch (e) {}
+      } catch (e) { }
 
       // Gabungkan orders unik
       const orderMap = new Map();
@@ -202,7 +202,7 @@ const Dashboard = () => {
           <div className="stat-card-details">
             <p className="stat-label">Total Penjualan</p>
             <h2 className="stat-value">{formatPrice(stats.totalSales || 0)}</h2>
-            <p className="stat-growth positive">↑ 12.5% dari bulan lalu</p>
+            <p className="stat-growth positive"></p>
           </div>
         </div>
 
@@ -213,7 +213,7 @@ const Dashboard = () => {
           <div className="stat-card-details">
             <p className="stat-label">Pesanan</p>
             <h2 className="stat-value">{(stats.totalOrders || 0).toLocaleString('id-ID')}</h2>
-            <p className="stat-growth positive">↑ 8.2% dari bulan lalu</p>
+            <p className="stat-growth positive"></p>
           </div>
         </div>
 
@@ -224,7 +224,7 @@ const Dashboard = () => {
           <div className="stat-card-details">
             <p className="stat-label">Produk</p>
             <h2 className="stat-value">{stats.totalProducts || 0}</h2>
-            <p className="stat-growth positive">↑ 3 produk baru</p>
+            <p className="stat-growth positive"></p>
           </div>
         </div>
 
@@ -235,7 +235,7 @@ const Dashboard = () => {
           <div className="stat-card-details">
             <p className="stat-label">Pelanggan</p>
             <h2 className="stat-value">{(stats.totalCustomers || 0).toLocaleString('id-ID')}</h2>
-            <p className="stat-growth positive">↑ 15 pelanggan baru</p>
+            <p className="stat-growth positive"></p>
           </div>
         </div>
       </section>

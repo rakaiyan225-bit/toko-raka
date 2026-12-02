@@ -27,12 +27,12 @@ const Customers = () => {
         if (res.data && res.data.success && Array.isArray(res.data.data)) {
           remoteList = res.data.data;
         }
-      } catch (e) {}
+      } catch (e) { }
 
       let localList = [];
       try {
         localList = JSON.parse(localStorage.getItem('clover_custom_customers') || '[]');
-      } catch (e) {}
+      } catch (e) { }
 
       // Ambil juga customer dari pesanan
       try {
@@ -55,7 +55,7 @@ const Customers = () => {
             }
           }
         });
-      } catch (e) {}
+      } catch (e) { }
 
       // Ambil juga user yang terdaftar di akun pengguna
       try {
@@ -77,7 +77,7 @@ const Customers = () => {
             });
           }
         }
-      } catch (e) {}
+      } catch (e) { }
 
       const colors = ['#22c55e', '#6366f1', '#f97316', '#f43f5e', '#06b6d4', '#8b5cf6'];
       const map = new Map();
@@ -91,11 +91,11 @@ const Customers = () => {
         ...c,
         initials: c.name
           ? c.name
-              .split(' ')
-              .map((n) => n[0])
-              .join('')
-              .substring(0, 2)
-              .toUpperCase()
+            .split(' ')
+            .map((n) => n[0])
+            .join('')
+            .substring(0, 2)
+            .toUpperCase()
           : 'PL',
         avatarBg: colors[i % colors.length],
       }));
@@ -109,12 +109,12 @@ const Customers = () => {
     if (!window.confirm('Hapus pelanggan ini?')) return;
     try {
       await axios.delete(`/api/customers/${id}`);
-    } catch (e) {}
+    } catch (e) { }
     const updated = customers.filter((c) => c._id !== id);
     setCustomers(updated);
     try {
       localStorage.setItem('clover_custom_customers', JSON.stringify(updated));
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const handleAddSubmit = async (e) => {
@@ -231,7 +231,7 @@ const Customers = () => {
             <thead>
               <tr>
                 <th>Nama</th>
-                <th>Email</th>
+
                 <th>No HP</th>
                 <th>Total Pesanan</th>
                 <th>Total Belanja</th>
