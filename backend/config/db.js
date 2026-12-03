@@ -83,6 +83,11 @@ const connectDB = async () => {
         /mongodb(?:\+srv)?:\/\/([^@]+)@cluster0\.kommot5\.mongodb\.net\/?([^?]*)\??(.*)/,
         'mongodb://$1@ac-b7duazu-shard-00-00.kommot5.mongodb.net:27017,ac-b7duazu-shard-00-01.kommot5.mongodb.net:27017,ac-b7duazu-shard-00-02.kommot5.mongodb.net:27017/$2?ssl=true&authSource=admin&$3'
       );
+    } else if (uri.includes('iyan.9lb84y9.mongodb.net')) {
+      targetUri = uri.replace(
+        /mongodb(?:\+srv)?:\/\/([^@]+)@iyan\.9lb84y9\.mongodb\.net\/?([^?]*)\??(.*)/,
+        'mongodb://$1@ac-uayootc-shard-00-00.9lb84y9.mongodb.net:27017,ac-uayootc-shard-00-01.9lb84y9.mongodb.net:27017,ac-uayootc-shard-00-02.9lb84y9.mongodb.net:27017/$2?ssl=true&authSource=admin&$3'
+      );
     }
 
     const conn = await mongoose.connect(targetUri, {
