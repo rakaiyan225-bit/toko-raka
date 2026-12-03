@@ -6,7 +6,10 @@ const fs = require('fs');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 require('dotenv').config(); // fallback root .env if any
 
-const { isSupabaseConfigured } = require('./config/supabase');
+const connectDB = require('./config/db');
+
+// Connect to MongoDB
+connectDB();
 
 const app = express();
 
@@ -35,6 +38,14 @@ if (!fs.existsSync(uploadsDir)) {
 
 app.use('/uploads', express.static(uploadsDir));
 
+// Pastikan MongoDB terkoneksi sebelum memproses API (penting untuk Vercel serverless cold start)
+app.use('/api', async (req, res, next) => {
+  try {
+    await connectDB();
+  } catch (e) {}
+  next();
+});
+
 // Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/products', require('./routes/products'));
@@ -44,19 +55,11 @@ app.use('/api/dashboard', require('./routes/dashboard'));
 
 // Root route
 app.get('/api', (req, res) => {
-  res.json({
-    success: true,
-    database: isSupabaseConfigured() ? 'Supabase (PostgreSQL)' : 'Local JSON Fallback',
-    message: 'CLOVER LADSCLUB API is running',
-  });
+  res.json({ success: true, message: 'CLOVER LADSCLUB API is running on Vercel' });
 });
 
 app.get('/', (req, res) => {
-  res.json({
-    success: true,
-    database: isSupabaseConfigured() ? 'Supabase (PostgreSQL)' : 'Local JSON Fallback',
-    message: 'CLOVER LADSCLUB API is running',
-  });
+  res.json({ success: true, message: 'CLOVER LADSCLUB API is running on Vercel' });
 });
 
 // Error handling middleware
@@ -70,11 +73,6 @@ if (require.main === module || !process.env.VERCEL) {
   const PORT = process.env.PORT || 5000;
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
-    if (isSupabaseConfigured()) {
-      console.log('✅ [Supabase] Database siap digunakan via HTTPS');
-    } else {
-      console.warn('⚠️  [Supabase] SUPABASE_URL / SUPABASE_KEY belum diatur di backend/.env (menggunakan fallback lokal)');
-    }
   });
 }
 
